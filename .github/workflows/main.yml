@@ -1,1 +1,32 @@
-z=$(git log --diff-filter=AM --name-only --pretty=format: -- '*.zip' | grep . | head -1) && T=/c/Windows/System32/tar.exe && P=_fix/MirumGuild/src/main/java/net/mirum/guild && rm -rf _fix && mkdir _fix && $T -xf "$z" -C _fix && sed -i 's/net\.neoforged\.neoforge\.event\.AdvancementEvent;/net.neoforged.neoforge.event.entity.player.AdvancementEvent;/' $P/core/Events.java && sed -i 's/e\.put(NPC\.get(), GuildNpcEntity\.attrs())/e.put(NPC.get(), GuildNpcEntity.attrs().build())/' $P/Reg.java && sed -i '/lit("calendar")/,/return 1; }));/{s/var d = Calendar\.date(srv)/var dt = Calendar.date(srv)/;s/d\.day(), d\.month(), d\.year()/dt.day(), dt.month(), dt.year()/}' $P/command/GuildCommands.java && (cd _fix && $T -a -cf ../fixed.zip MirumGuild) && mv -f fixed.zip "$z" && rm -rf _fix && git add -A && git commit -m "fix: compile errors" && git push
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.10.2 }
+      - name: Unpack and fix sources
+        run: |
+          zip=$(git log --diff-filter=AM --name-only --pretty=format: -- '*.zip' | grep . | head -1)
+          echo "Using archive: $zip"
+          mkdir -p _unz
+          unzip -q "$zip" -d _unz
+          proj=$(dirname "$(find _unz -name build.gradle | head -1)")
+          echo "PROJ=$proj" >> "$GITHUB_ENV"
+          echo "Project dir: $proj"
+          P="$proj/src/main/java/net/mirum/guild"
+          sed -i 's/net\.neoforged\.neoforge\.event\.AdvancementEvent;/net.neoforged.neoforge.event.entity.player.AdvancementEvent;/' "$P/core/Events.java"
+          sed -i 's/e\.put(NPC\.get(), GuildNpcEntity\.attrs())/e.put(NPC.get(), GuildNpcEntity.attrs().build())/' "$P/Reg.java"
+          sed -i '/lit("calendar")/,/return 1; }));/{s/var d = Calendar\.date(srv)/var dt = Calendar.date(srv)/;s/d\.day(), d\.month(), d\.year()/dt.day(), dt.month(), dt.year()/}' "$P/command/GuildCommands.java"
+      - name: Build
+        working-directory: ${{ env.PROJ }}
+        run: gradle build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mirumguild-jar
+          path: ${{ env.PROJ }}/build/libs/*.jar
